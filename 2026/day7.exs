@@ -142,7 +142,7 @@ defmodule Day7 do
       nil ->
         case iter_round(instructions, known) do
           [] ->
-            raise("Didn't find anything new")
+            {:not_found, known}
 
           found ->
             next_known = found |> Enum.reduce(known, fn {k, v}, acc -> Map.put(acc, k, v) end)
@@ -150,7 +150,7 @@ defmodule Day7 do
         end
 
       found ->
-        found
+        {:found, found}
     end
   end
 end
@@ -158,9 +158,17 @@ end
 lines = File.read!("input/day7.txt") |> String.split("\n", trim: true)
 instructions = Day7.instructions(lines)
 Map.get(instructions, "VWGP") |> IO.inspect()
-# Day7.iter_forever(instructions, "QFFTF") |> IO.inspect()
+{:not_found, known} = Day7.iter_forever(instructions, "X") |> IO.inspect()
+
+instructions
+|> Map.keys()
+|> Enum.filter(fn x -> not Map.has_key?(known, x) end)
+|> Enum.take(30)
+|> IO.inspect()
+
 # {:found, {x, y}, _} = Day7.part1(instructions, "SHOVEL", Map.new())
 # IO.puts("Part 1: #{x},#{y}")
 
-{:found, coord, _} = Day7.part1(instructions, "PVKRKB", Map.new())
+# {:found, coord, _} = Day7.part1(instructions, "PVKRKB", Map.new())
+Map.keys(instructions) |> Enum.count() |> IO.inspect()
 # IO.inspect(coord)
