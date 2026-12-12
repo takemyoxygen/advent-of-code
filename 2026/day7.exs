@@ -16,21 +16,9 @@ defmodule Day7 do
     end
   end
 
-  def explode({x, instr} = original) do
-    extra =
-      case instr do
-        {:coord, _} -> []
-        {:relative, y, {dx, dy}} -> [{y, {:relative, x, {-dx, -dy}}}]
-        {:between, a, b} -> [{b, {:after, a, x}}, {a, {:after, b, x}}]
-      end
-
-    [original | extra]
-  end
-
   def instructions(lines) do
     lines
     |> Enum.map(&parse_line/1)
-    |> Enum.flat_map(&explode/1)
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end
 
@@ -60,8 +48,6 @@ defmodule Day7 do
   end
 
   def part1(instructions, target, memo, resolving \\ MapSet.new()) do
-    IO.puts("Resolving #{target}")
-
     case {MapSet.member?(resolving, target), Map.get(memo, target)} do
       {true, _} ->
         {:not_found, memo, {target, resolving}}
@@ -93,82 +79,99 @@ defmodule Day7 do
     end
   end
 
-  def iter_round(instructions, known) do
-    found_this_round =
+  def part2_system(lines) do
+    instructions = lines |> Enum.map(&parse_line/1)
+
+    variables =
       instructions
-      |> Enum.filter(fn {x, _} -> not Map.has_key?(known, x) end)
-      |> Enum.map(fn {rem, instrs} ->
-        result =
-          Enum.reduce_while(instrs, {:not_found, known, rem}, fn instr, {:not_found, memo, _} ->
-            case resolve_coord(
-                   memo,
-                   fn x, memo ->
-                     case Map.get(memo, x) do
-                       nil -> {:not_found, memo, x}
-                       pos -> {:found, pos, memo}
-                     end
-                   end,
-                   instr
-                 ) do
-              {:found, _, _} = result -> {:halt, result}
-              {:not_found, _, _} = result -> {:cont, result}
-            end
-          end)
+      |> Enum.reduce(
+        MapSet.new(),
+        fn {x, instr}, vars ->
+          vars = MapSet.put(vars, x)
 
-        {rem, result}
+          case instr do
+            {:coord, _} -> vars
+            {:between, y, z} -> vars |> MapSet.put(y) |> MapSet.put(z)
+            {:relative, y, _} -> MapSet.put(vars, y)
+          end
+        end
+      )
+      |> Enum.with_index()
+      |> Map.new()
+
+    {a_overrides, b} =
+      instructions
+      |> Enum.with_index()
+      |> Enum.reduce({Map.new(), []}, fn {{x, instr}, row}, {a, b} ->
+        # :coord X = A
+        x_idx = Map.fetch!(variables, x)
+        a = Map.put(a, {row, x_idx}, 1)
+
+        case instr do
+          {:coord, coord} ->
+            {a, [coord | b]}
+
+          {:between, y, z} ->
+            nil
+            # x = (y + z) / 2 => x - 1/2 * y - 1/2 * z = 0
+            y_idx = Map.fetch!(variables, y)
+            z_idx = Map.fetch!(variables, z)
+            {a |> Map.put({row, y_idx}, -0.5) |> Map.put({row, z_idx}, -0.5), [{0, 0} | b]}
+
+          {:relative, y, d} ->
+            # x = y + d => x - y = d
+            y_idx = Map.fetch!(variables, y)
+            {Map.put(a, {row, y_idx}, -1), [d | b]}
+        end
       end)
-      |> Enum.filter(&match?({_, {:found, _, _}}, &1))
-      |> Enum.map(fn {x, {:found, pos, _}} -> {x, pos} end)
 
-    IO.puts("Found this round #{Enum.count(found_this_round)}")
+    b = Enum.reverse(b)
 
-    found_this_round
-  end
-
-  def iter_forever(instructions, target, known \\ nil) do
-    known =
-      case known do
-        nil ->
-          instructions
-          |> Enum.filter(&match?({_, {:coord, _}}, &1))
-          |> Enum.filter(fn {x, {:coord, coord}} -> {x, coord} end)
-          |> Map.new()
-
-        known ->
-          known
+    a_and_b =
+      for row <- 0..(Enum.count(instructions) - 1) do
+        a_row = for col <- 0..(Enum.count(variables) - 1), do: Map.get(a_overrides, {row, col}, 0)
+        {a, b} = Enum.at(b, row)
+        Enum.concat(a_row, [a, b])
       end
 
-    case Map.get(known, target) do
-      nil ->
-        case iter_round(instructions, known) do
-          [] ->
-            {:not_found, known}
-
-          found ->
-            next_known = found |> Enum.reduce(known, fn {k, v}, acc -> Map.put(acc, k, v) end)
-            iter_forever(instructions, target, next_known)
-        end
-
-      found ->
-        {:found, found}
-    end
+    {variables, a_and_b}
   end
 end
 
 lines = File.read!("input/day7.txt") |> String.split("\n", trim: true)
-instructions = Day7.instructions(lines)
-Map.get(instructions, "VWGP") |> IO.inspect()
-{:not_found, known} = Day7.iter_forever(instructions, "X") |> IO.inspect()
-
-instructions
-|> Map.keys()
-|> Enum.filter(fn x -> not Map.has_key?(known, x) end)
-|> Enum.take(30)
-|> IO.inspect()
-
+# instructions = Day7.instructions(lines)
 # {:found, {x, y}, _} = Day7.part1(instructions, "SHOVEL", Map.new())
 # IO.puts("Part 1: #{x},#{y}")
 
-# {:found, coord, _} = Day7.part1(instructions, "PVKRKB", Map.new())
-Map.keys(instructions) |> Enum.count() |> IO.inspect()
-# IO.inspect(coord)
+{variables, mtrx} = Day7.part2_system(lines)
+
+File.write(
+  "input/day7-mtrx.txt",
+  Enum.map(mtrx, fn row ->
+    [Enum.join(row, " "), "\n"]
+  end)
+)
+
+# paste content of "input/day7-mtrx.txt" to https://tooltaffy.com/matrix-calculator
+# choose operatoin "Row Reduce A" and save the result to "input/day7-mtrx-solved.txt"
+
+var_by_idx = Map.new(variables, fn {var, idx} -> {idx, var} end)
+
+File.read!("input/day7-mtrx-solved.txt")
+|> String.split("\n", trim: true)
+|> Enum.map(fn line ->
+  nums = String.split(line, "\t") |> Enum.map(fn f -> Float.parse(f) |> elem(0) end)
+  [x, y] = Enum.drop(nums, Enum.count(nums) - 2)
+  a = Enum.take(nums, Enum.count(nums) - 2)
+
+  if Enum.count(a, fn x -> x > 0 end) > 1 do
+    nil
+  else
+    variable_idx = Enum.find_index(a, fn x -> x == 1.0 end)
+    variable = Map.fetch!(var_by_idx, variable_idx)
+    {variable, {trunc(x), trunc(y)}}
+  end
+end)
+|> Enum.filter(fn x -> not is_nil(x) end)
+|> Enum.filter(fn {k, _} -> Enum.member?(["X", "SHOVEL"], k) end)
+|> IO.inspect()
